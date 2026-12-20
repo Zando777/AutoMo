@@ -4,7 +4,7 @@
 > and remove cutting elements before commissioning. This software does not control blades,
 > detect lift or bumper contact, or replace an independent emergency stop.
 
-[Commission the rover](docs/commissioning.md) · [Diagnose the link](docs/drive.md) · [Test the software](docs/testing.md)
+[Commission the rover](docs/commissioning.md) · [Diagnose the link](docs/drive.md) · [Test the software](docs/testing.md) · [Validation results](docs/validation.md)
 
 This branch targets a Raspberry Pi 4 with 8 GB, Ubuntu Server 24.04 arm64 and ROS 2 Jazzy.
 A USB cable links the Pi to the ESP32. The ESP32 supervises the hoverboard UART.
