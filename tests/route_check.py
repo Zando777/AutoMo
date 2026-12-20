@@ -31,7 +31,7 @@ class Robot(Node):
     def __init__(self, plan):
         super().__init__("sim_rover")
         self.plan = plan
-        self.armed = self.blocked = self.moved = False
+        self.armed = self.blocked = self.moved = self.localized_bad = False
         self.reset()
         self.cmd_at = self.last = time.monotonic()
         self.create_subscription(TwistStamped, "mission/cmd_vel", self.command, 1)
@@ -99,6 +99,8 @@ class Robot(Node):
         pose = PoseWithCovarianceStamped()
         pose.header.stamp, pose.header.frame_id = t.header.stamp, "map"
         pose.pose = odom.pose
+        if self.localized_bad:
+            pose.pose.covariance[0] = 1.0
         self.pose.publish(pose)
         imu = Imu()
         imu.header.stamp = t.header.stamp
@@ -242,6 +244,18 @@ def run(folder, stack):
         until = time.monotonic() + 1.5
         wait(lambda: time.monotonic() > until and mission.health() is None, 4)
         assert not sim.armed and mission.state == "idle"
+        if not field:
+            sim.moved = False
+            start()
+            wait(lambda: sim.moved, 5)
+            sim.localized_bad = True
+            wait(lambda: not sim.armed and mission.state == "idle" and not sim.v, 2)
+            print("PASS high pose covariance cancelled motion")
+            sim.localized_bad = False
+            sim.reset()
+            until = time.monotonic() + 1.0
+            wait(lambda: time.monotonic() > until and mission.health() is None, 4)
+            assert not sim.armed and mission.state == "idle"
         start()
         wait(lambda: mission.state == "idle" and not sim.armed, 15200 if field else 75)
         assert mission.leg == len(mission.plan.points) - 1, (mission.leg, sim.x, sim.y)

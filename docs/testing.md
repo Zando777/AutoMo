@@ -28,10 +28,11 @@ tests/jazzy.sh
 ```
 
 The pseudo-terminal test injects data into the production ROS node and passes its
-USB packets through the compiled ESP parser. The launch check uses fake device
+USB packets through the compiled ESP parser. The sensor check feeds raw scans over a pseudo-terminal, simulates I²C samples and
+checks a frozen sensor timeout. The launch check uses fake device
 paths, a synthetic map and stationary wheel data to inspect ROS lifecycle states.
 The route test drives an ideal kinematic model with the real Nav2 controller, map
-server and mission node. It interrupts a strip with an obstacle, waits for disarm,
+server and mission node. It interrupts motion with an obstacle and high pose uncertainty, waits for disarm,
 requests a new start, then checks completion of a three-segment route. Ground-truth
 pose is injected for this test. It does not measure AMCL accuracy.
 
@@ -68,7 +69,8 @@ command states in software. The motor control ISR and plant are outside this mod
 For a longer run of the same Jazzy checks, set `AUTOMO_SOAK_SECONDS` to the
 desired duration of the serial test or `AUTOMO_FIELD=1` for the larger Nav2
 trial. Run these independently in isolated containers to overlap them. Each needs
-a separate ROS domain when sharing a network.
+a separate ROS domain when sharing a network. Set `AUTOMO_TEST_DOMAIN` to
+a free test domain if the default domain 114 is already in use.
 
 ```bash
 AUTOMO_SOAK_SECONDS=15600 tests/jazzy.sh
