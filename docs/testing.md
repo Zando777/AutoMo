@@ -62,3 +62,22 @@ command states in software. The motor control ISR and plant are outside this mod
   physical cross-track error against planned overlap and clearance, including turns.
 - Check CPU load, throttling and ROS timing on the actual Pi under sustained load.
   Preserve an exclusion margin for physical stopping and pose error.
+
+## Optional extended ROS tests
+
+For a longer run of the same Jazzy checks, set `AUTOMO_SOAK_SECONDS` to the
+desired duration of the serial test or `AUTOMO_FIELD=1` for the larger Nav2
+trial. Run these independently in isolated containers to overlap them. Each needs
+a separate ROS domain when sharing a network.
+
+```bash
+AUTOMO_SOAK_SECONDS=15600 tests/jazzy.sh
+AUTOMO_FIELD=1 tests/jazzy.sh
+```
+
+The serial test alternates lost commands and lost feedback, checking neutral
+output and absence of spontaneous re-arm. It reports any additional unexpected
+disarms or failed arm attempts. The large trial uses a fictional 24 m by 26 m
+lawn with a 4 m square exclusion and a 0.32 m nominal strip spacing. It checks
+the estimated centre against the clearance envelope at 40 Hz. The timing is real,
+but the model assumes perfect planar velocity tracking and ground-truth pose.

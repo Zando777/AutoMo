@@ -129,6 +129,12 @@ def run(folder, stack):
         lane_spacing=0.32,
         angle_deg=0,
     )
+    field = os.environ.get("AUTOMO_FIELD") == "1"
+    if field:
+        cfg.update(
+            boundary=[[0, 0], [24, 0], [24, 26], [0, 26]],
+            exclude=[[[9, 3], [13, 3], [13, 7], [9, 7]]],
+        )
     (folder / "garden.yaml").write_text(yaml.safe_dump(cfg))
     (folder / "map.yaml").write_text(
         yaml.safe_dump(
@@ -142,10 +148,21 @@ def run(folder, stack):
             )
         )
     )
-    (folder / "map.pgm").write_bytes(b"P5\n240 240\n255\n" + b"\xfe" * 57600)
+    (folder / "map.pgm").write_bytes(b"P5\n640 640\n255\n" + b"\xfe" * 409600)
     rclpy.init(args=["--ros-args", "-p", "garden:=" + str(folder / "garden.yaml")])
     mission = Mission()
     sim = Robot(mission.plan)
+    if field:
+        print(
+            f"Trial {mission.plan.strips} strips, {mission.plan.path.length:.1f} metres", flush=True
+        )
+        sim.create_timer(
+            60.0,
+            lambda: print(
+                f"leg {mission.leg}/{len(mission.plan.points) - 1}, x={sim.x:.3f} y={sim.y:.3f}",
+                flush=True,
+            ),
+        )
     executor = rclpy.executors.SingleThreadedExecutor()
     executor.add_node(mission)
     executor.add_node(sim)
@@ -220,7 +237,7 @@ def run(folder, stack):
         wait(lambda: time.monotonic() > until and mission.health() is None, 4)
         assert not sim.armed and mission.state == "idle"
         start()
-        wait(lambda: mission.state == "idle" and not sim.armed, 75)
+        wait(lambda: mission.state == "idle" and not sim.armed, 15200 if field else 75)
         assert mission.leg == len(mission.plan.points) - 1, (mission.leg, sim.x, sim.y)
         assert math.dist((sim.x, sim.y), mission.plan.points[-1]) < 0.08
         print("PASS supervised Nav2 trial completed", mission.leg, "segments and disarmed")
