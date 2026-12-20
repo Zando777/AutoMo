@@ -17,6 +17,7 @@ setup(
     entry_points={
         "console_scripts": [
             "plan = automo_navigation.coverage:main",
+            "survey = automo_navigation.survey:main",
             "mission = automo_navigation.mission:main",
         ]
     },

@@ -47,7 +47,6 @@ Check access to the serial ports and I²C bus as the user running ROS.
 ```bash
 mkdir -p ~/automo
 cp ros2/automo_navigation/config/robot.yaml ~/automo/robot.yaml
-cp ros2/automo_navigation/examples/garden.yaml ~/automo/garden.yaml
 ros2 launch automo_navigation automo.launch.py robot:=$HOME/automo/robot.yaml
 ```
 
@@ -121,6 +120,30 @@ ros2 launch automo_navigation automo.launch.py mode:=localize \
 
 ## 5. Draw and preview the route
 
+While localised and disarmed, run the survey helper in a separate terminal.
+Substitute your measured swept radius and field-tested margins for the examples.
+
+```bash
+ros2 run automo_navigation survey --ros-args -p output:=$HOME/automo/garden.yaml \
+  -p body_radius:=0.40 -p clearance:=0.30 -p lane_spacing:=0.32 -p angle_deg:=0.0
+```
+
+In RViz set **Fixed Frame** to **map**. Add the saved Map, a MarkerArray on
+`/survey/rings` and a Path on `/survey/preview`. Use transient local durability
+for the last two displays. Use **Publish Point** on `/clicked_point` for each
+perimeter corner in sequence. The helper closes each polygon. For each garden
+bed, call the exclusion service once, then click its corners. Undo removes the
+last vertex or an empty ring. Call preview after edits. Inspect all strips and
+connectors against the map before saving. Save refuses to overwrite existing files.
+
+```bash
+ros2 service call /survey/exclude std_srvs/srv/Trigger '{}'
+ros2 service call /survey/undo std_srvs/srv/Trigger '{}'
+ros2 service call /survey/preview_route std_srvs/srv/Trigger '{}'
+ros2 service call /survey/save std_srvs/srv/Trigger '{}'
+```
+
+For manual YAML entry, see [garden.yaml](../ros2/automo_navigation/examples/garden.yaml).
 Record the lawn vertices in **map-frame metres**, in order around the perimeter.
 Add separate polygons for trees, beds, paving, water and other exclusions. The
 software never detects grass. The route planner cannot infer the boundaries

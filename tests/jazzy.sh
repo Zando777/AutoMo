@@ -11,4 +11,5 @@ source install/setup.bash
 c++ -std=c++11 -fPIC -shared -I "$root/ESP32_ROS_Bridge/include" "$root/tests/sim_bridge.cpp" -o sim.so
 python3 "$root/tests/ros_pty.py" "$work/sim.so" "${AUTOMO_SOAK_SECONDS:-0}"
 python3 "$root/tests/launch_check.py"
+python3 "$root/tests/survey_check.py"
 python3 "$root/tests/route_check.py"
