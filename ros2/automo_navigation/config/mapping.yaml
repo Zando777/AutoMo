@@ -1,0 +1,21 @@
+slam_toolbox:
+  ros__parameters:
+    mode: mapping
+    use_lifecycle_manager: true
+    map_frame: map
+    odom_frame: odom
+    base_frame: base_link
+    scan_topic: /scan
+    resolution: 0.05
+    max_laser_range: 12.0
+    minimum_time_interval: 0.15
+    minimum_travel_distance: 0.12
+    minimum_travel_heading: 0.10
+    map_update_interval: 3.0
+    transform_publish_period: 0.05
+    transform_timeout: 0.3
+    tf_buffer_duration: 20.0
+    throttle_scans: 1
+    use_scan_matching: true
+    do_loop_closing: true
+    enable_interactive_mode: false

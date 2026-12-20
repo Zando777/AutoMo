@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>automo_drive</name>
+  <version>0.1.0</version>
+  <description>Wired AutoMo drive, wheel odometry and link diagnostics</description>
+  <maintainer email="Zando777@users.noreply.github.com">AutoMo</maintainer>
+  <license>Unspecified</license>
+  <buildtool_depend>ament_python</buildtool_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>python3-smbus</exec_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

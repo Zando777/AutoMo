@@ -1,0 +1,14 @@
+# Measure in metres from the midpoint of the drive axle. +x forward, +y left, +z up.
+# Leave false for initial bench tests. Navigation requires measured geometry.
+measured: false
+drive_port: /dev/automo
+lidar_port: /dev/ld06
+wheel_radius: 0.0825
+wheel_track: 0.276
+ticks_per_turn: 90
+# Mount poses [x, y, z, roll, pitch, yaw] in metres and radians, placeholders only.
+laser: [0.0, 0.0, 0.25, 0.0, 0.0, 0.0]
+imu_link: [0.0, 0.0, 0.10, 0.0, 0.0, 0.0]
+imu_bus: 1
+imu_address: 0x68
+body_radius: 0.40

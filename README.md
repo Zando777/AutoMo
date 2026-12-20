@@ -1,6 +1,24 @@
 # AutoMo
 
-> **WORK IN PROGRESS** - This project is under active development. I hope to have it finished in the coming weeks.
+> **Development build for supervised rover trials.** Physically isolate both cutter supplies
+> and remove cutting elements before commissioning. This software does not control blades,
+> detect lift or bumper contact, or replace an independent emergency stop.
+
+[Commission the rover](docs/commissioning.md) · [Diagnose the link](docs/drive.md) · [Test the software](docs/testing.md)
+
+This branch targets a Raspberry Pi 4 with 8 GB, Ubuntu Server 24.04 arm64 and ROS 2 Jazzy.
+A USB cable links the Pi to the ESP32. The ESP32 supervises the hoverboard UART.
+The LD06 and MPU6050 connect separately to the Pi. No router, socat or ROS 1 driver is required.
+
+| Component | Source |
+| --- | --- |
+| ESP32 USB supervisor | [PlatformIO project](ESP32_ROS_Bridge) |
+| Optional STM32 speed command and UART changes | [Pinned firmware overlay](foc) |
+| Wheel odometry, diagnostics, keyboard, LD06 and MPU6050 | [automo_drive](ros2/automo_drive) |
+| EKF, mapping, AMCL, Nav2 and coverage planning | [automo_navigation](ros2/automo_navigation) |
+
+The original standalone Wi-Fi controller is retained for history. It has an incompatible
+feedback layout and ESC outputs. Do not use it with the wired stack.
 
 An autonomous lawn mower built from repurposed parts and hobby components. This project aims to create a fully autonomous ROS-based automatic mower for my parents' backyard.
 
@@ -14,10 +32,10 @@ AutoMo is an attempt to build an automatic lawn mower using mostly parts I have 
 
 - **Drive Motors**: Repurposed hoverboard motors with custom flashed firmware enabling UART-based FOC control and wheel odometry
 - **Cutting Motors**: 2x large drone motors as the cutting heads
-- **Control Board**: Hoverboard control board with [custom FOC firmware](Custom_Hoverboard_Firmware_ROS/) (based on [hoverboard-firmware-hack-FOC](https://github.com/EmanuelFeru/hoverboard-firmware-hack-FOC))
+- **Control Board**: Hoverboard control board with [custom FOC firmware](hoverboard-firmware-hack-FOC-ROS/) (based on [hoverboard-firmware-hack-FOC](https://github.com/EmanuelFeru/hoverboard-firmware-hack-FOC))
 - **LiDAR**: LD06 360-degree LIDAR module - see my [LD06 interface project](https://github.com/Zando777/LD06)
 - **Co-processor**: ESP32 for motor control and sensor interfacing
-- **Main Computer**: Raspberry Pi Zero 2 for ROS and autonomous navigation
+- **Main Computer**: Raspberry Pi 4 8 GB for ROS 2 and autonomous navigation
 - **Power**: 2x 18V drill batteries
 - **Frame**: 2020 aluminium extrusion with 3D printed mounting brackets
 
@@ -50,138 +68,6 @@ Top view showing the dual drone motors mounted as cutter heads, the hoverboard c
 ![Cutter Head](Images/cutter_head.jpg)
 
 3D printed blade guard with drone motor mounted on 2020 extrusion mast.
-
-## Hardware Requirements
-
-- Hoverboard with custom firmware (included in this repo, based on [hoverboard-firmware-hack-FOC](https://github.com/EmanuelFeru/hoverboard-firmware-hack-FOC))
-- ESP32 development board
-- Raspberry Pi Zero 2
-- LD06 LIDAR module
-- 2x drone motors (for cutting)
-- 2x 18V drill batteries
-- 2020 aluminium extrusion
-- 3D printer for custom brackets
-
-## Current Status
-
-**Working:**
-- Drivetrain and frame
-- Cutter heads
-- ESP32 motor control with web interface
-- Wheel odometry feedback
-- ROS2 Jazzy integration
-- Teleop control via keyboard
-
-**In Progress:**
-- Proper electronics mounting
-- LiDAR integration
-- Autonomous navigation
-
-## Software Setup
-
-### 1. ROS2 Jazzy Installation (Ubuntu 24.04)
-
-```bash
-# Add ROS2 repository
-sudo apt install software-properties-common
-sudo add-apt-repository universe
-sudo curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key -o /usr/share/keyrings/ros-archive-keyring.gpg
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu $(. /etc/os-release && echo $UBUNTU_CODENAME) main" | sudo tee /etc/apt/sources.list.d/ros2.list > /dev/null
-
-# Install ROS2 Jazzy
-sudo apt update
-sudo apt install ros-jazzy-desktop
-
-# Install additional dependencies
-sudo apt install ros-jazzy-ros2-control ros-jazzy-ros2-controllers ros-jazzy-xacro ros-jazzy-teleop-twist-keyboard python3-colcon-common-extensions
-```
-
-Add to `~/.bashrc`:
-```bash
-source /opt/ros/jazzy/setup.bash
-source ~/ros2_ws/install/setup.bash
-```
-
-### 2. ROS2 Workspace Setup
-
-```bash
-mkdir -p ~/ros2_ws/src
-cd ~/ros2_ws/src
-
-# Clone hoverboard driver (use humble branch for ROS2)
-git clone -b humble https://github.com/hoverboard-robotics/hoverboard-driver.git
-
-# Build
-cd ~/ros2_ws
-colcon build
-source install/setup.bash
-```
-
-### 3. ESP32 ROS Bridge Setup
-
-The ESP32 acts as a WiFi-to-Serial bridge between ROS and the hoverboard.
-
-1. Install PlatformIO: `pip install platformio`
-
-2. Configure WiFi credentials in `ESP32_ROS_Bridge/include/wifi_config.h`:
-```c
-const char* ssid = "YOUR_WIFI_SSID";
-const char* password = "YOUR_WIFI_PASSWORD";
-
-// Static IP configuration
-IPAddress staticIP(192, 168, 68, 100);      // ESP32's fixed IP
-IPAddress gateway(192, 168, 68, 1);         // Your router's IP
-IPAddress subnet(255, 255, 252, 0);
-IPAddress dns(192, 168, 68, 1);
-```
-
-3. Flash the ESP32:
-```bash
-cd ESP32_ROS_Bridge
-pio run -t upload -e esp32dev
-```
-
-4. For subsequent OTA updates:
-```bash
-pio run -t upload -e esp32dev-ota
-```
-
-### 4. Running the System
-
-**Terminal 1 - Start socat bridge:**
-```bash
-socat pty,link=/tmp/hoverboard,raw tcp:192.168.68.100:8880
-```
-
-**Terminal 2 - Launch ROS driver:**
-```bash
-source ~/ros2_ws/install/setup.bash
-ros2 launch hoverboard_driver diffbot.launch.py
-```
-
-**Terminal 3 - Teleop control:**
-```bash
-ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/hoverboard_base_controller/cmd_vel -p stamped:=true -p frame_id:=base_link
-```
-
-Teleop controls:
-- `i` - forward
-- `,` - backward
-- `j` - turn left
-- `l` - turn right
-- `k` - stop
-- `z` - decrease speed
-- `q` - increase speed
-
-**Important:** Reduce speed to ~0.2 before driving (press `z` multiple times).
-
-### 5. Monitoring
-
-- ESP32 web dashboard: http://192.168.68.100
-- ROS topics:
-  - `/hoverboard_base_controller/odom` - odometry
-  - `/hoverboard/battery_voltage` - battery level
-  - `/hoverboard/left_wheel/velocity` - wheel speeds
 
 ## Related Projects
 
