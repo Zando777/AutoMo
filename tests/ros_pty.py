@@ -87,14 +87,24 @@ for failure in [
     assert speed == 0, failure
     run(0.3, 0.1)
     assert speed == 0 and not drive.status.armed, failure
+    if failure.get("usb") is False:
+        assert drive.last_disarm == "USB status timeout"
+        assert drive.last_disarm_status_ms >= 120
     print("PASS", failure)
+arm()
+before = drive.disarms
+time.sleep(0.32)  # Deliberate executor stall. Neither UART nor sensors are real.
+run(0.3, 0.1)
+assert speed == 0 and not drive.status.armed
+assert drive.disarms == before + 1 and drive.last_disarm_poll_ms >= 300
+print("PASS stalled executor disarmed with retained gap diagnostics")
 arm()
 off = enable.call_async(SetBool.Request(data=False))
 run(0.2, 0.1)
 assert off.done() and speed == 0 and not drive.status.armed
 print("PASS explicit stop, received", len(odom), "odometry messages")
 # Optional wall-clock run. Limit retained odometry and report sustained link health.
-if len(sys.argv) > 2:
+if len(sys.argv) > 2 and int(sys.argv[2]) > 0:
     deadline_end = time.monotonic() + int(sys.argv[2])
     cycles = unexpected = 0
     while time.monotonic() < deadline_end:

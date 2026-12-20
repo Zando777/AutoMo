@@ -81,3 +81,8 @@ disarms or failed arm attempts. The large trial uses a fictional 24 m by 26 m
 lawn with a 4 m square exclusion and a 0.32 m nominal strip spacing. It checks
 the estimated centre against the clearance envelope at 40 Hz. The timing is real,
 but the model assumes perfect planar velocity tracking and ground-truth pose.
+
+If the large synthetic route is interrupted, the fixture accepts a zero-based
+`AUTOMO_TEST_LEG` to position its simulated robot at the beginning of a segment.
+It repeats the initial obstacle test and explicit start sequence there. This is
+a test fixture option only. Record interrupted runs and resumed segments separately.

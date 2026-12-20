@@ -78,6 +78,13 @@ ros2 bag record /diagnostics /wheel/odom /cmd_vel /imu/data_raw /scan
 | ESP sequence discontinuity | Look for a reset, lost USB reports or a stalled host |
 | Only odometry scale or direction is wrong | Confirm 90 Hall transitions per revolution, wheel diameter, track and signs |
 
+The drive diagnostic retains the most recent disarm reason, disarm count and
+two peak gaps from that armed interval. A large `last_disarm_poll_ms` shows the
+Pi did not service the serial callback on time. A large `last_disarm_status_ms`
+with a normal poll gap points instead to missing USB status frames. The status gap
+includes the host scheduling delay. These numbers help distinguish a stalled ROS
+executor from a lost device. They do not diagnose electrical faults directly.
+
 ## Wire contract
 
 USB and UART both use 115200 8N1. The host answers at most once per 50 Hz report.

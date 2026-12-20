@@ -51,7 +51,7 @@ class Robot(Node):
         self.create_timer(0.025, self.step)
 
     def reset(self):
-        self.x, self.y = self.plan.points[0]
+        self.x, self.y = self.plan.points[int(os.environ.get("AUTOMO_TEST_LEG", "0"))]
         self.yaw = self.v = self.w = 0.0
 
     def transform(self, parent, child):
@@ -151,6 +151,12 @@ def run(folder, stack):
     (folder / "map.pgm").write_bytes(b"P5\n640 640\n255\n" + b"\xfe" * 409600)
     rclpy.init(args=["--ros-args", "-p", "garden:=" + str(folder / "garden.yaml")])
     mission = Mission()
+    # Only the fixture may select a known leg from a previous interrupted test.
+    # Reposition at that segment start, then issue both start requests normally.
+    mission.leg = int(os.environ.get("AUTOMO_TEST_LEG", "0"))
+    if not 0 <= mission.leg < len(mission.plan.points) - 1:
+        raise ValueError("Test leg outside route")
+    print("Fixture positioned at leg", mission.leg, flush=True)
     sim = Robot(mission.plan)
     if field:
         print(

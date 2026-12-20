@@ -35,6 +35,11 @@ class Drive(Node):
         self.pending_arm = False
         self.target = None
         self.reason = "startup"
+        self.last_poll = time.monotonic()
+        self.peak_poll_ms = self.peak_status_ms = 0.0
+        self.disarms = 0
+        self.last_disarm = "none"
+        self.last_disarm_poll_ms = self.last_disarm_status_ms = 0.0
         self.odom = self.create_publisher(Odometry, "wheel/odom", 5)
         self.diagnostics = self.create_publisher(DiagnosticArray, "diagnostics", 5)
         self.create_subscription(TwistStamped, "cmd_vel", self.velocity, 1)
@@ -44,7 +49,15 @@ class Drive(Node):
 
     def stop(self, reason):
         if self.mode != STOP:
-            self.get_logger().warning("Disarming: " + reason)
+            self.disarms += 1
+            self.last_disarm = reason
+            now = time.monotonic()
+            self.last_disarm_poll_ms = max(self.peak_poll_ms, (now - self.last_poll) * 1000)
+            self.last_disarm_status_ms = max(self.peak_status_ms, (now - self.last_rx) * 1000)
+            self.get_logger().warning(
+                f"Disarming: {reason}. Peak gaps this arm "
+                f"poll={self.last_disarm_poll_ms:.1f} ms, status={self.last_disarm_status_ms:.1f} ms"
+            )
         self.mode, self.pending_arm, self.target = STOP, False, None
         self.reason = reason
 
@@ -81,6 +94,7 @@ class Drive(Node):
             and self.target == (0, 0)
             and now - self.last_cmd < 0.15
         ):
+            self.peak_poll_ms = self.peak_status_ms = 0.0
             self.mode = ARM
             self.reason = "waiting for ESP32"
             reply.success, reply.message = True, "Arm requested, verify /diagnostics"
@@ -99,6 +113,10 @@ class Drive(Node):
 
     def poll(self):
         now = time.monotonic()
+        if self.mode != STOP:
+            self.peak_poll_ms = max(self.peak_poll_ms, (now - self.last_poll) * 1000)
+            self.peak_status_ms = max(self.peak_status_ms, (now - self.last_rx) * 1000)
+        self.last_poll = now
         try:
             if self.fd is None:
                 if now < self.reopen_at:
@@ -191,6 +209,10 @@ class Drive(Node):
         values = dict(
             usb_open=self.fd is not None,
             usb_crc_errors=self.decoder.errors,
+            disarms=self.disarms,
+            last_disarm=self.last_disarm,
+            last_disarm_poll_ms=round(self.last_disarm_poll_ms, 1),
+            last_disarm_status_ms=round(self.last_disarm_status_ms, 1),
             feedback_ready=ready,
             armed=bool(s and s.armed),
         )
