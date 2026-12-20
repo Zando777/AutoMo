@@ -4,6 +4,3 @@
 .vscode/launch.json
 .vscode/ipch
 .DS_Store
-
-# WiFi credentials (create your own wifi_config.h from the template)
-include/wifi_config.h

@@ -13,7 +13,8 @@ foc/build.sh
 
 The native suite checks USB CRC recovery, three historical board layouts, odometry
 wrap, encoder discontinuities, LD06 CRC and angular order, weak returns, stationary
-gyro calibration, polygon clearance and disjoint zones. It then builds the same
+gyro calibration, BMI160 register settings, FIFO ordering, stale batches,
+serial port settings, polygon clearance and disjoint zones. It then builds the same
 ESP bridge and STM32 parser/mixer headers used in the firmware. The loopback fixture
 deliberately re-arms between tests. The drive node never does this on its own.
 
@@ -29,7 +30,7 @@ tests/jazzy.sh
 
 The pseudo-terminal test injects data into the production ROS node and passes its
 USB packets through the compiled ESP parser. The sensor check feeds raw scans over a pseudo-terminal, simulates I²C samples and
-checks a frozen sensor timeout. The launch check uses fake device
+checks a frozen sensor timeout, FIFO overflow and recalibration after reconnect. The launch check uses fake device
 paths, a synthetic map and stationary wheel data to inspect ROS lifecycle states.
 The route test drives an ideal kinematic model with the real Nav2 controller, map
 server and mission node. It interrupts motion with an obstacle and high pose uncertainty, waits for disarm,

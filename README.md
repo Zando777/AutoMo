@@ -7,18 +7,26 @@
 [Commission the rover](docs/commissioning.md) · [Diagnose the link](docs/drive.md) · [Test the software](docs/testing.md) · [Validation results](docs/validation.md)
 
 This branch targets a Raspberry Pi 4 with 8 GB, Ubuntu Server 24.04 arm64 and ROS 2 Jazzy.
-A USB cable links the Pi to the ESP32. The ESP32 supervises the hoverboard UART.
-The LD06 and MPU6050 connect separately to the Pi. No router, socat or ROS 1 driver is required.
+There is one drive path. Both links run at **115200 baud, 8N1**.
+
+```text
+Pi 4 (ROS 2) <-- USB serial --> ESP32 <-- UART2 --> STM32 USART2 (FOC speed control)
+```
+
+The ESP32 supervises drive commands and feedback. The LD06 connects to a second
+USB serial port on the Pi. The BMI160 uses Pi I²C with its FIFO enabled. The
+default launch keeps automatic ROS discovery local to the Pi.
 
 | Component | Source |
 | --- | --- |
 | ESP32 USB supervisor | [PlatformIO project](ESP32_ROS_Bridge) |
-| Optional STM32 speed command and UART changes | [Pinned firmware overlay](foc) |
-| Wheel odometry, diagnostics, keyboard, LD06 and MPU6050 | [automo_drive](ros2/automo_drive) |
+| STM32 UART-only speed controller | [Pinned firmware overlay](foc) |
+| Wheel odometry, diagnostics, keyboard, LD06 and BMI160 | [automo_drive](ros2/automo_drive) |
 | EKF, mapping, AMCL, Nav2 and coverage planning | [automo_navigation](ros2/automo_navigation) |
 
-The original standalone Wi-Fi controller is retained for history. It has an incompatible
-feedback layout and ESC outputs. Do not use it with the wired stack.
+Use `pio run -d ESP32_ROS_Bridge` for the ESP32 and `foc/build.sh` for the STM32
+after `git submodule update --init`. Building the upstream submodule directly
+omits the AutoMo changes. Neither build command flashes hardware.
 
 An autonomous lawn mower built from repurposed parts and hobby components. This project aims to create a fully autonomous ROS-based automatic mower for my parents' backyard.
 
@@ -32,9 +40,9 @@ AutoMo is an attempt to build an automatic lawn mower using mostly parts I have 
 
 - **Drive Motors**: Repurposed hoverboard motors with custom flashed firmware enabling UART-based FOC control and wheel odometry
 - **Cutting Motors**: 2x large drone motors as the cutting heads
-- **Control Board**: Hoverboard control board with [custom FOC firmware](hoverboard-firmware-hack-FOC-ROS/) (based on [hoverboard-firmware-hack-FOC](https://github.com/EmanuelFeru/hoverboard-firmware-hack-FOC))
+- **Control Board**: Hoverboard control board with [AutoMo UART firmware](foc/) (based on [hoverboard-firmware-hack-FOC](https://github.com/EmanuelFeru/hoverboard-firmware-hack-FOC))
 - **LiDAR**: LD06 360-degree LIDAR module - see my [LD06 interface project](https://github.com/Zando777/LD06)
-- **Co-processor**: ESP32 for motor control and sensor interfacing
+- **Co-processor**: ESP32 for USB serial, UART and drive supervision
 - **Main Computer**: Raspberry Pi 4 8 GB for ROS 2 and autonomous navigation
 - **Power**: 2x 18V drill batteries
 - **Frame**: 2020 aluminium extrusion with 3D printed mounting brackets

@@ -87,7 +87,8 @@ def open_port(path, baud=termios.B115200):
         attrs = termios.tcgetattr(fd)
         attrs[4] = attrs[5] = baud
         attrs[2] |= termios.CLOCAL | termios.CREAD
-        attrs[2] &= ~termios.CRTSCTS
+        # setraw() can inherit two stop bits from a previous port owner.
+        attrs[2] &= ~(termios.CRTSCTS | termios.CSTOPB)
         termios.tcsetattr(fd, termios.TCSANOW, attrs)
         termios.tcflush(fd, termios.TCIOFLUSH)
         return fd

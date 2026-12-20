@@ -14,6 +14,20 @@ static void bytes(AmStream &rx, AmInput &in, Command cmd, uint32_t t) {
     for (unsigned j=0; j<sizeof(cmd); ++j) am_rx(&rx,&in,data[j],t);
 }
 
+static void idle_test() {
+    const uint32_t timeout = 30u * 60000u;
+    uint32_t now = 0xffff0000u, last = now;
+    // Two idle periods of slow motion, including a turn and HAL tick wrap.
+    for (uint32_t t = 0; t < 2 * timeout; t += 20) {
+        now += 20;
+        assert(!am_idle_expired(&last, now, timeout, 1, t < timeout ? 1 : 0,
+                                t < timeout ? 0 : -1));
+    }
+    assert(!am_idle_expired(&last, now + timeout - 1, timeout, 1, 0, 0));
+    assert(am_idle_expired(&last, now + timeout, timeout, 1, 0, 0));
+    assert(am_idle_expired(&last, now + timeout, timeout, 0, 45, 45));
+}
+
 static void gate_test() {
     AmStream rx{};
     AmInput in{};
@@ -53,6 +67,7 @@ static void gate_test() {
 
 int main(int argc, char **argv) {
     gate_test();
+    idle_test();
     unsigned seconds = argc==2 ? std::strtoul(argv[1],nullptr,10) : 0;
     unsigned cycles = seconds ? seconds * 50 : 250000;
     using Clock = std::chrono::steady_clock;

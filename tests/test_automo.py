@@ -1,12 +1,15 @@
 import math
 import operator
+import os
+import pty
 import struct
+import termios
 import unittest
 from binascii import crc_hqx
 from functools import reduce
 from pathlib import Path
 
-from automo_drive.link import STATUS, Decoder, Wheels, delta, mix, request
+from automo_drive.link import STATUS, Decoder, Wheels, delta, mix, open_port, request
 from automo_drive.sensors import LD06, crc8, gyro_bias, imu_sample
 from automo_navigation.coverage import Plan, load
 
@@ -31,6 +34,20 @@ def ld_packet(start, mm=2200, confidence=220):
 
 
 class Protocol(unittest.TestCase):
+    def test_serial_reopen(self):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        attrs = termios.tcgetattr(slave)
+        attrs[2] |= termios.CSTOPB
+        termios.tcsetattr(slave, termios.TCSANOW, attrs)
+        port = open_port(os.ttyname(slave))
+        self.addCleanup(os.close, port)
+        settings = termios.tcgetattr(port)
+        self.assertEqual(settings[4:6], [termios.B115200] * 2)
+        self.assertEqual(settings[2] & termios.CSIZE, termios.CS8)
+        self.assertFalse(settings[2] & (termios.CSTOPB | termios.PARENB | termios.CRTSCTS))
+
     def test_probe(self):
         for length in (18, 22, 26):
             words = [0xABCD] + list(range(1, length // 2 - 1))

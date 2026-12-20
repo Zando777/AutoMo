@@ -5,7 +5,22 @@ physical mower, ran the inverter, measured braking or enabled a blade. The two
 long ROS tests shared a Docker host and both experienced unexpected timing gaps.
 An uninterrupted outdoor run has yet to be demonstrated.
 
-## Build and regression checks
+## UART-only build and BMI160 update
+
+The updated ESP32 and STM32 builds passed. PlatformIO reported 23,856 bytes
+of flash and 2,252 bytes of static RAM for the STM32. The linked image included
+the USART2 receiver and passed the check for alternate command interfaces.
+The idle test covered two simulated 30-minute intervals of low-speed commands,
+clock wrap and shutdown after neutral.
+
+All 16 Python unit tests passed, along with the C++ bridge tests and 250,000
+loopback cycles including 1,000 injected stops. The ARM64 Jazzy suite passed
+with simulated BMI160 FIFO bursts, calibration, timestamps, overflow and
+reconnection. It also exercised the MPU6050, serial faults, mapping, survey,
+and a three-segment Nav2 route. No Pi or physical IMU was connected.
+The longer endurance results below apply to the earlier revision.
+
+## Earlier build and regression checks
 
 The firmware came from [9b172ac](https://github.com/Zando777/AutoMo/commit/9b172ac).
 Both PlatformIO builds succeeded from a fresh checkout. The control and sensor

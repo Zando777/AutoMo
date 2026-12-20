@@ -58,6 +58,14 @@ static inline void am_rx(AmStream *s, volatile AmInput *in, uint8_t byte, uint32
     in->speed = (int16_t)speed;
 }
 
+// The old >50 threshold was unreachable with our ±45 wheel command cap.
+// An idle stream of neutral frames must still allow the board to shut down.
+static inline int am_idle_expired(uint32_t *last_drive, uint32_t now, uint32_t timeout,
+                                  uint8_t enabled, int16_t left, int16_t right) {
+    if (enabled && (left || right)) *last_drive = now;
+    return now - *last_drive >= timeout;
+}
+
 // Per-wheel command shaping in milli-units. Limit changes with elapsed time,
 // round both signs symmetrically, and clear all stored demand on neutral.
 typedef struct { int32_t left, right; uint32_t last; } AmRamp;
@@ -70,7 +78,7 @@ static inline void am_mix(AmRamp *r, int16_t steer, int16_t speed, uint32_t now,
                           int16_t *left, int16_t *right) {
     uint32_t dt = now - r->last;
     r->last = now;
-    // The wire limits are also enforced after the upstream calibration stage.
+    // Enforce the wire limits again before applying the wheel targets.
     if ((!steer && !speed) || dt >= AM_TIMEOUT_MS || steer < -40 || steer > 40 ||
         speed < -25 || speed > 25) {
         r->left = r->right = *left = *right = 0;

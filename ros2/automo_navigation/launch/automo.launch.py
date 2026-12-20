@@ -7,7 +7,12 @@ import yaml
 from ament_index_python.packages import get_package_share_directory
 from automo_navigation.coverage import load
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import (
+    DeclareLaunchArgument,
+    OpaqueFunction,
+    SetEnvironmentVariable,
+    UnsetEnvironmentVariable,
+)
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.descriptions import ParameterFile
@@ -38,6 +43,9 @@ def setup(context):
     ]
     if mode == "bench":
         return nodes
+    imu_model = robot.get("imu_model", "bmi160")
+    if imu_model not in ("bmi160", "mpu6050"):
+        raise ValueError("imu_model must be bmi160 or mpu6050")
     if robot["lidar_port"] == robot["drive_port"]:
         raise ValueError("Drive and LD06 require separate serial ports")
     for frame in ("imu_link", "laser"):
@@ -64,7 +72,7 @@ def setup(context):
             ),
             Node(
                 package="automo_drive",
-                executable="mpu6050",
+                executable=imu_model,
                 parameters=[{"bus": robot["imu_bus"], "address": robot["imu_address"]}],
             ),
             Node(
@@ -161,6 +169,9 @@ def setup(context):
 def generate_launch_description():
     return LaunchDescription(
         [
+            # Local ROS control and a single physical USB serial drive link.
+            SetEnvironmentVariable("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST"),
+            UnsetEnvironmentVariable("ROS_STATIC_PEERS"),
             DeclareLaunchArgument(
                 "mode",
                 default_value="bench",

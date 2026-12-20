@@ -8,3 +8,6 @@ ros2/log/
 ros2/install/
 *.egg-info/
 .build/
+
+.DS_Store
+wifi_config.h

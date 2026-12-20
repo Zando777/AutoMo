@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Listen to a raw hoverboard feedback port, a saved capture or the old TCP bridge."""
+"""Listen to hoverboard UART, ESP32 USB serial or a saved capture."""
 
 import argparse
 import operator
 import os
 import select
-import socket
 import struct
 import sys
 import time
@@ -51,7 +50,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--port", help="115200 baud UART or new ESP USB serial device")
-    source.add_argument("--tcp", help="Old ESP Wi-Fi IP. Disconnect any controller first.")
     source.add_argument("--file", type=Path, help="Raw binary capture")
     parser.add_argument("--seconds", type=float, default=5.0)
     args = parser.parse_args()
@@ -61,9 +59,6 @@ def main():
             data = capture(fd, args.seconds)
         finally:
             os.close(fd)
-    elif args.tcp:
-        with socket.create_connection((args.tcp, 8880), timeout=3) as sock:
-            data = capture(sock.fileno(), args.seconds)
     else:
         data = args.file.read_bytes()
     print(f"{len(data)} bytes received")

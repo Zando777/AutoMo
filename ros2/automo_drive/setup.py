@@ -13,6 +13,7 @@ setup(
             "drive = automo_drive.node:main",
             "jog = automo_drive.keyboard:main",
             "ld06 = automo_drive.sensor_nodes:lidar",
+            "bmi160 = automo_drive.sensor_nodes:bosch_imu",
             "mpu6050 = automo_drive.sensor_nodes:imu",
         ]
     },

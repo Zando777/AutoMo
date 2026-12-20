@@ -81,7 +81,7 @@ def run(folder, mode, required):
                 continue
             if "Managed nodes are active" not in log.read_text():
                 continue
-            expected = {"ld06", "mpu6050", "automo_drive", "ekf_filter_node"}
+            expected = {"ld06", "bmi160", "automo_drive", "ekf_filter_node"}
             if not expected.issubset(node.get_node_names()):
                 continue
             if mode == "coverage":

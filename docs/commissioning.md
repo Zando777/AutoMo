@@ -1,8 +1,12 @@
 # From bench to a supervised lawn trial
 
-Use the Pi 4 headless. Run RViz on a second machine on the same trusted ROS network
-if required. Keep the physical stop available. Isolate both cutter power feeds
-and remove cutting elements throughout this guide. No step enables mowing blades.
+The launch file sets automatic ROS discovery to localhost and clears static
+peers for its nodes. Run the command tools on the Pi. For surveying, run RViz
+on the Pi with a local or forwarded display. ROS Base alone does not install
+RViz. Install `ros-jazzy-rviz2` for the graphical steps.
+
+Keep the physical stop available. Isolate both cutter power feeds and remove
+cutting elements throughout this guide. No step enables mowing blades.
 
 ## 1. Prepare the Pi and ESP32
 
@@ -15,14 +19,17 @@ sudo apt install python3-colcon-common-extensions python3-smbus python3-shapely 
   ros-jazzy-nav2-bringup ros-jazzy-robot-localization ros-jazzy-slam-toolbox \
   ros-jazzy-tf2-ros ros-jazzy-tf2-ros-py
 source /opt/ros/jazzy/setup.bash
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+unset ROS_STATIC_PEERS
 cd ros2
 colcon build --executor sequential --symlink-install
 source install/setup.bash
 cd ..
 ```
 
-Source both setup files in each terminal. The ROS workspace is **ros2/**. Do not
-build the entire repository as a ROS workspace.
+In each new shell at the repository root, source `/opt/ros/jazzy/setup.bash`
+and `ros2/install/setup.bash` and repeat the discovery settings. Build only
+the **ros2/** directory as a ROS workspace.
 
 First [probe the existing controller](drive.md). If a matching 22-byte stream is
 already available, leave the STM32 unchanged for the first test. Build the ESP
@@ -36,8 +43,9 @@ pio run -d ESP32_ROS_Bridge
 pio run -d ESP32_ROS_Bridge -t upload --upload-port YOUR_ESP_DEVICE
 ```
 
-Connect the Pi USB cable to the ESP32. No Wi-Fi configuration is needed. The optional
-[STM32 overlay](../foc) can be evaluated separately after baseline measurements.
+Connect the Pi USB cable to the ESP32. The bridge only accepts binary serial
+commands. The [AutoMo STM32 build](../foc) uses USART2 exclusively. Validate the
+existing link first and confirm your board matches before changing its firmware.
 
 ## 2. Configure the chassis
 
@@ -53,8 +61,8 @@ ros2 launch automo_navigation automo.launch.py robot:=$HOME/automo/robot.yaml
 This starts disarmed in bench mode. In a second terminal inspect `ros2 topic echo /diagnostics`.
 Verify the left and right counts change independently and increase for forward
 wheel rotation. The project had conflicting track widths of 276 and 320 mm.
-The initial config uses the old standalone sketch's **276 mm** and 165 mm
-wheel diameter, plus the ROS driver's 90 ticks/revolution. All need measurement.
+The initial config assumes **276 mm** track, 165 mm wheel diameter and
+90 ticks/revolution. All need measurement.
 
 With the wheels clear, verify the command direction, zero and disarm response.
 
@@ -74,12 +82,23 @@ and an autonomous mission together.
   receiving the raw 47-byte packets. The older ESP text visualiser is incompatible.
   Ensure motor power and speed control follow the specific module's documentation.
   The Pi driver only reads data. It does not generate motor PWM.
-- Use short I²C wiring and 3.3 V compatible pull-ups for the MPU6050. Check the
-  breakout's regulator and pull-ups. Confirm Linux exposes the chosen I²C bus.
-  The driver checks WHO_AM_I, sets ±2 g, ±250 degrees/s and a 100 Hz sample
-  divider, then estimates bias over 300 stationary samples. Keep the robot still
-  until it reports calibration. The EKF fuses gyro yaw rate with wheel velocities.
-  AMCL supplies map corrections. A level lift can leave orientation unchanged.
+- Use short I²C wiring and check the breakout regulator and pull-ups for Pi
+  compatibility. Confirm Linux exposes the selected bus. In `robot.yaml`, set
+  `imu_model: bmi160`, `imu_bus: 1` and `imu_address: 0x68` (or `0x69` as wired).
+  The driver requires chip ID `0xd1` at register `0x00` before writing. A breakout
+  marking alone cannot identify the sensor. For a confirmed MPU6050 select
+  `imu_model: mpu6050` explicitly. There is no automatic fallback.
+- Keep the chassis stationary for 500 BMI160 samples (about five seconds). The
+  driver configures ±4 g and ±125 degrees/s at 100 Hz, then drains the
+  [Bosch FIFO](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bmi160-ds000.pdf#page=24)
+  at 50 Hz. This buffer holds samples in acquisition order between Pi reads.
+  Each sample gets an estimated ROS timestamp based on poll time and the 10 ms
+  sample spacing. Overflow, a partial read, more than 10 queued samples or a
+  sample timeout stops publication and triggers reconnection and recalibration.
+  Keep still until the gyro bias is logged again. The MPU6050 option uses 300
+  stationary samples and direct register reads.
+- The EKF fuses gyro yaw rate with wheel velocities. AMCL supplies map corrections.
+  A level lift can leave orientation unchanged.
 - Measure laser and IMU translations and rotations in the base frame. Confirm
   front, left, and right in RViz. Check that a counterclockwise turn gives positive
   angular velocity about base Z. Only a near-level, upright laser is accepted for

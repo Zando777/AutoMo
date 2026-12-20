@@ -5,9 +5,11 @@ import time
 
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from rclpy.time import Time
 from sensor_msgs.msg import Imu, LaserScan
 
+from . import bmi160
 from .link import open_port
 from .sensors import LD06, gyro_bias, imu_sample
 
@@ -69,15 +71,26 @@ class Lidar(Node):
             self.retry = now + 2
 
 
-class MPU(Node):
-    def __init__(self):
-        super().__init__("mpu6050")
+class ImuNode(Node):
+    def __init__(self, name, calibration_count, poll_period):
+        super().__init__(name)
         self.bus_id = self.declare_parameter("bus", 1).value
         self.address = self.declare_parameter("address", 0x68).value
-        self.pub = self.create_publisher(Imu, "imu/data_raw", qos_profile_sensor_data)
+        self.calibration_count = calibration_count
+        qos = QoSProfile(depth=bmi160.MAX_FRAMES, reliability=ReliabilityPolicy.BEST_EFFORT)
+        self.pub = self.create_publisher(Imu, "imu/data_raw", qos)
         self.bus = None
         self.retry = 0
-        self.create_timer(0.01, self.poll)
+        self.create_timer(poll_period, self.poll)
+
+    def close_bus(self):
+        if self.bus is not None:
+            self.bus.close()
+            self.bus = None
+
+    def destroy_node(self):
+        self.close_bus()
+        return super().destroy_node()
 
     def poll(self):
         from smbus import SMBus
@@ -88,47 +101,78 @@ class MPU(Node):
         try:
             if self.bus is None:
                 self.bus = SMBus(self.bus_id)
-                if self.bus.read_byte_data(self.address, 0x75) != 0x68:
-                    raise OSError("unexpected MPU6050 WHO_AM_I")
-                for reg, val in [(0x6B, 1), (0x1A, 3), (0x19, 9), (0x1B, 0), (0x1C, 0), (0x38, 1)]:
-                    self.bus.write_byte_data(self.address, reg, val)
-                self.samples, self.bias = [], None
-                self.retry = now + 0.25
-                self.last = self.retry
+                self.configure()
+                self.samples, self.bias, self.previous_ns = [], None, None
+                self.last = time.monotonic()
                 self.get_logger().info("Keep chassis stationary for gyro calibration")
                 return
-            if not self.bus.read_byte_data(self.address, 0x3A) & 1:
-                if now - self.last > 0.2:
-                    raise OSError("MPU6050 data-ready timeout")
+            if now - self.last >= 0.2:
+                raise OSError(f"{self.get_name()} sample timeout")
+            stamp = self.get_clock().now().nanoseconds
+            samples = self.read_samples()
+            if not samples:
                 return
+            if time.monotonic() - self.last >= 0.2:
+                raise OSError(f"{self.get_name()} I²C read timeout")
             self.last = now
-            accel, gyro = imu_sample(self.bus.read_i2c_block_data(self.address, 0x3B, 14))
-            if self.bias is None:
-                self.samples.append((accel, gyro))
-                if len(self.samples) >= 300:
-                    try:
-                        self.bias = gyro_bias(self.samples)
-                        self.get_logger().info(f"Gyro bias rad/s {self.bias}")
-                    except ValueError as exc:
-                        self.get_logger().warning(f"{exc}, retry while stationary")
+            times = bmi160.stamps(stamp, len(samples), self.previous_ns)
+            self.previous_ns = times[-1]
+            for (accel, gyro), ns in zip(samples, times):
+                if self.bias is None:
+                    self.samples.append((accel, gyro))
+                    if len(self.samples) >= self.calibration_count:
+                        try:
+                            self.bias = gyro_bias(self.samples)
+                            self.get_logger().info(f"Gyro bias rad/s {self.bias}")
+                        except ValueError as exc:
+                            self.get_logger().warning(f"{exc}, retry while stationary")
                         self.samples.clear()
-                return
-            msg = Imu()
-            msg.header.stamp = self.get_clock().now().to_msg()
-            msg.header.frame_id = "imu_link"
-            msg.orientation_covariance[0] = -1.0
-            for i, axis in enumerate("xyz"):
-                setattr(msg.angular_velocity, axis, gyro[i] - self.bias[i])
-                setattr(msg.linear_acceleration, axis, accel[i])
-                msg.angular_velocity_covariance[i * 4] = 0.0004
-                msg.linear_acceleration_covariance[i * 4] = 0.1
-            self.pub.publish(msg)
+                    continue
+                self.publish_sample(accel, gyro, ns)
         except OSError as exc:
             self.get_logger().error(str(exc))
-            if self.bus is not None:
-                self.bus.close()
-                self.bus = None
-            self.retry = now + 2
+            self.close_bus()
+            self.retry = time.monotonic() + 2
+
+    def publish_sample(self, accel, gyro, ns):
+        msg = Imu()
+        msg.header.stamp = Time(nanoseconds=ns).to_msg()
+        msg.header.frame_id = "imu_link"
+        msg.orientation_covariance[0] = -1.0
+        for i, axis in enumerate("xyz"):
+            setattr(msg.angular_velocity, axis, gyro[i] - self.bias[i])
+            setattr(msg.linear_acceleration, axis, accel[i])
+            msg.angular_velocity_covariance[i * 4] = 0.0004
+            msg.linear_acceleration_covariance[i * 4] = 0.1
+        self.pub.publish(msg)
+
+
+class BMI160(ImuNode):
+    def __init__(self):
+        super().__init__("bmi160", 500, 0.02)
+
+    def configure(self):
+        bmi160.configure(self.bus, self.address)
+
+    def read_samples(self):
+        return bmi160.read_fifo(self.bus, self.address)
+
+
+class MPU(ImuNode):
+    def __init__(self):
+        super().__init__("mpu6050", 300, 0.01)
+
+    def configure(self):
+        if self.bus.read_byte_data(self.address, 0x75) != 0x68:
+            raise OSError("unexpected MPU6050 WHO_AM_I")
+        for reg, val in [(0x6B, 1), (0x1A, 3), (0x19, 9), (0x1B, 0), (0x1C, 0), (0x38, 1)]:
+            self.bus.write_byte_data(self.address, reg, val)
+        time.sleep(0.25)
+
+    def read_samples(self):
+        if not self.bus.read_byte_data(self.address, 0x3A) & 1:
+            return []
+        return [imu_sample(self.bus.read_i2c_block_data(self.address, 0x3B, 14))]
 
 
 def spin(cls):
@@ -149,3 +193,7 @@ def lidar():
 
 def imu():
     spin(MPU)
+
+
+def bosch_imu():
+    spin(BMI160)
