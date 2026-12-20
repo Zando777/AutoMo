@@ -1,2 +1,10 @@
 # Failed/backup firmware directories
 FAILCustom_Hoverboard_Firmware_ROS/
+
+__pycache__/
+*.pyc
+ros2/build/
+ros2/log/
+ros2/install/
+*.egg-info/
+.build/

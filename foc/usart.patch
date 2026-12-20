@@ -1,0 +1,232 @@
+diff --git a/Src/bldc.c b/Src/bldc.c
+index 0050ea8..ca99f18 100644
+--- a/Src/bldc.c
++++ b/Src/bldc.c
+@@ -66,5 +66,5 @@ static uint8_t  buzzerPrev  = 0;
+ static uint8_t  buzzerIdx   = 0;
+ 
+-uint8_t        enable       = 0;        // initially motors are disabled for SAFETY
++volatile uint8_t enable     = 0;        // initially motors are disabled for SAFETY
+ static uint8_t enableFin    = 0;
+ 
+@@ -134,4 +134,8 @@ void DMA1_Channel1_IRQHandler(void) {
+   curR_DC   = (int16_t)(offsetdcr - adc_buffer.dcr);
+ 
++  // Never leave an old setpoint active while main is stalled (e.g. button handling).
++  extern volatile uint32_t am_control_tick;
++  if (buzzerTimer - am_control_tick >= PWM_FREQ / 20) enable = 0;
++
+   // Disable PWM when current limit is reached (current chopping)
+   // This is the Level 2 of current protection. The Level 1 should kick in first given by I_MOT_MAX
+diff --git a/Src/main.c b/Src/main.c
+index cb87909..1bebf18 100644
+--- a/Src/main.c
++++ b/Src/main.c
+@@ -31,4 +31,7 @@
+ #include "rtwtypes.h"
+ #include "comms.h"
++#include "automo.h"
++static AmRamp ramp;
++volatile uint32_t am_control_tick;
+ 
+ #if defined(DEBUG_I2C_LCD) || defined(SUPPORT_LCD)
+@@ -81,5 +84,5 @@ extern volatile int pwml;               // global variable for pwm left. -1000 t
+ extern volatile int pwmr;               // global variable for pwm right. -1000 to 1000
+ 
+-extern uint8_t enable;                  // global variable for motor enable
++extern volatile uint8_t enable;                  // global variable for motor enable
+ 
+ extern int16_t batVoltage;              // global variable for battery voltage
+@@ -157,9 +160,4 @@ static uint8_t sideboard_leds_R;
+ static int16_t    speed;                // local variable for speed. -1000 to 1000
+ #ifndef VARIANT_TRANSPOTTER
+-  static int16_t  steer;                // local variable for steering. -1000 to 1000
+-  static int16_t  steerRateFixdt;       // local fixed-point variable for steering rate limiter
+-  static int16_t  speedRateFixdt;       // local fixed-point variable for speed rate limiter
+-  static int32_t  steerFixdt;           // local fixed-point variable for steering low-pass filter
+-  static int32_t  speedFixdt;           // local fixed-point variable for speed low-pass filter
+ #endif
+ 
+@@ -222,13 +220,7 @@ int main(void) {
+     #ifndef VARIANT_TRANSPOTTER
+       // ####### MOTOR ENABLING: Only if the initial input is very small (for SAFETY) #######
+-      if (enable == 0 && (!rtY_Left.z_errCode && !rtY_Right.z_errCode) && (input1[inIdx].cmd > -50 && input1[inIdx].cmd < 50) && (input2[inIdx].cmd > -50 && input2[inIdx].cmd < 50)){
+-        beepShort(6);                     // make 2 beeps indicating the motor enable
+-        beepShort(4); HAL_Delay(100);
+-        steerFixdt = speedFixdt = 0;      // reset filters
+-        enable = 1;                       // enable motors
+-        #if defined(DEBUG_SERIAL_USART2) || defined(DEBUG_SERIAL_USART3)
+-        printf("-- Motors enabled --\r\n");
+-        #endif
+-      }
++      const uint8_t neutral = !input1[inIdx].cmd && !input2[inIdx].cmd;
++      const uint8_t permitted = !timeoutFlgSerial && !rtY_Left.z_errCode &&
++                                !rtY_Right.z_errCode && (enable || neutral);
+ 
+       // ####### VARIANT_HOVERCAR #######
+@@ -279,40 +271,14 @@ int main(void) {
+       #endif
+ 
+-      // ####### LOW-PASS FILTER #######
+-      rateLimiter16(input1[inIdx].cmd , RATE, &steerRateFixdt);
+-      rateLimiter16(input2[inIdx].cmd , RATE, &speedRateFixdt);
+-      filtLowPass32(steerRateFixdt >> 4, FILTER, &steerFixdt);
+-      filtLowPass32(speedRateFixdt >> 4, FILTER, &speedFixdt);
+-      steer = (int16_t)(steerFixdt >> 16);  // convert fixed-point to integer
+-      speed = (int16_t)(speedFixdt >> 16);  // convert fixed-point to integer
+-
+-      // ####### VARIANT_HOVERCAR #######
+-      #ifdef VARIANT_HOVERCAR
+-      if (inIdx == CONTROL_ADC) {               // Only use use implementation below if pedals are in use (ADC input)
+-        if (!MultipleTapBrake.b_multipleTap) {  // Check driving direction
+-          speed = steer + speed;                // Forward driving: in this case steer = Brake, speed = Throttle
+-        } else {
+-          speed = steer - speed;                // Reverse driving: in this case steer = Brake, speed = Throttle
+-        }
+-        steer = 0;                              // Do not apply steering to avoid side effects if STEER_COEFFICIENT is NOT 0
+-      }
+-      #endif
+-
+-      // ####### MIXER #######
+-      // cmdR = CLAMP((int)(speed * SPEED_COEFFICIENT -  steer * STEER_COEFFICIENT), INPUT_MIN, INPUT_MAX);
+-      // cmdL = CLAMP((int)(speed * SPEED_COEFFICIENT +  steer * STEER_COEFFICIENT), INPUT_MIN, INPUT_MAX);
+-      mixerFcn(speed << 4, steer << 4, &cmdR, &cmdL);   // This function implements the equations above
+-
+-      // ####### SET OUTPUTS (if the target change is less than +/- 100) #######
+-      #ifdef INVERT_R_DIRECTION
+-        pwmr = cmdR;
+-      #else
+-        pwmr = -cmdR;
+-      #endif
+-      #ifdef INVERT_L_DIRECTION
+-        pwml = -cmdL;
+-      #else
+-        pwml = cmdL;
+-      #endif
++      speed = permitted ? input2[inIdx].cmd : 0;
++      am_mix(&ramp, permitted ? input1[inIdx].cmd : 0, speed, HAL_GetTick(), &cmdL, &cmdR);
++      // Publish both sides and the main-loop heartbeat as one snapshot.
++      const uint32_t irq = __get_PRIMASK();
++      __disable_irq();
++      enable = permitted && (enable || neutral);
++      pwmr = enable ? -cmdR : 0;
++      pwml = enable ? cmdL : 0;
++      am_control_tick = buzzerTimer;
++      __set_PRIMASK(irq);
+     #endif
+ 
+@@ -471,5 +437,6 @@ int main(void) {
+         #if defined(FEEDBACK_SERIAL_USART2)
+           if(__HAL_DMA_GET_COUNTER(huart2.hdmatx) == 0) {
+-            Feedback.cmdLed     = (uint16_t)sideboard_leds_L;
++            Feedback.cmdLed = sideboard_leds_L | (!enable ? AM_INHIBIT : 0)
++                | ((rtY_Left.z_errCode || rtY_Right.z_errCode) ? AM_MOTOR_ERROR : 0);
+             Feedback.checksum   = (uint16_t)(Feedback.start ^ Feedback.cmd1 ^ Feedback.cmd2 ^ Feedback.speedR_meas ^ Feedback.speedL_meas 
+                                            ^ Feedback.wheelR_cnt ^ Feedback.wheelL_cnt ^ Feedback.batVoltage ^ Feedback.boardTemp ^ Feedback.cmdLed);
+diff --git a/Src/util.c b/Src/util.c
+index 733ab02..367023f 100644
+--- a/Src/util.c
++++ b/Src/util.c
+@@ -31,4 +31,11 @@
+ #include "rtwtypes.h"
+ #include "comms.h"
++#include "automo.h"
++#if !defined(VARIANT_USART) || !defined(CONTROL_SERIAL_USART2) || defined(DUAL_INPUTS) || defined(CONTROL_IBUS)
++#error This overlay supports the pinned single-input USART2 configuration only
++#endif
++static volatile AmInput am_input;
++static AmStream am_stream;
++static uint8_t am_fresh;
+ 
+ #if defined(DEBUG_I2C_LCD) || defined(SUPPORT_LCD)
+@@ -52,5 +59,5 @@ extern uint8_t buzzerFreq;              // global variable for the buzzer pitch.
+ extern uint8_t buzzerPattern;           // global variable for the buzzer pattern. can be 1, 2, 3, 4, 5, 6, 7...
+ 
+-extern uint8_t enable;                  // global variable for motor enable
++extern volatile uint8_t enable;                  // global variable for motor enable
+ 
+ extern uint8_t nunchuk_data[6];
+@@ -176,7 +183,5 @@ static uint32_t Sideboard_R_len = sizeof(Sideboard_R);
+ 
+ #if defined(CONTROL_SERIAL_USART2)
+-static SerialCommand commandL;
+-static SerialCommand commandL_raw;
+-static uint32_t commandL_len = sizeof(commandL);
++
+   #ifdef CONTROL_IBUS
+   static uint16_t ibusL_captured_value[IBUS_NUM_CHANNELS];
+@@ -836,6 +841,12 @@ void readInputRaw(void) {
+         input2[inIdx].raw = (ibusL_captured_value[1] - 500) * 2; 
+       #else
+-        input1[inIdx].raw = commandL.steer;
+-        input2[inIdx].raw = commandL.speed;
++        uint32_t irq = __get_PRIMASK();
++        __disable_irq();
++        const uint32_t now = HAL_GetTick();
++        am_fresh = am_ready(&am_input, now);
++        if (now - am_input.last >= AM_TIMEOUT_MS) am_input.neutral = 0;
++        input1[inIdx].raw = am_fresh ? am_input.steer : 0;
++        input2[inIdx].raw = am_fresh ? am_input.speed : 0;
++        __set_PRIMASK(irq);
+       #endif
+     }
+@@ -932,24 +943,5 @@ void handleTimeout(void) {
+ 
+     #if defined(CONTROL_SERIAL_USART2) || defined(SIDEBOARD_SERIAL_USART2)
+-      if (timeoutCntSerial_L++ >= SERIAL_TIMEOUT) {     // Timeout qualification
+-        timeoutFlgSerial_L = 1;                         // Timeout detected
+-        timeoutCntSerial_L = SERIAL_TIMEOUT;            // Limit timout counter value
+-        #if defined(DUAL_INPUTS) && ((defined(CONTROL_SERIAL_USART2) && CONTROL_SERIAL_USART2 == 1) || (defined(SIDEBOARD_SERIAL_USART2) && SIDEBOARD_SERIAL_USART2 == 1))
+-          inIdx = 0;                                    // Switch to Primary input in case of Timeout on Auxiliary input
+-        #endif
+-      } else {                                          // No Timeout
+-        #if defined(DUAL_INPUTS) && defined(SIDEBOARD_SERIAL_USART2)
+-          if (Sideboard_L.sensors & SWA_SET) {          // If SWA is set, switch to Sideboard control
+-            inIdx = SIDEBOARD_SERIAL_USART2;
+-          } else {
+-            inIdx = !SIDEBOARD_SERIAL_USART2;
+-          }
+-        #elif defined(DUAL_INPUTS) && (defined(CONTROL_SERIAL_USART2) && CONTROL_SERIAL_USART2 == 1)
+-          inIdx = 1;                                    // Switch to Auxiliary input in case of NO Timeout on Auxiliary input
+-        #endif
+-      }
+-      #if (defined(CONTROL_SERIAL_USART2) && CONTROL_SERIAL_USART2 == 0) || (defined(SIDEBOARD_SERIAL_USART2) && SIDEBOARD_SERIAL_USART2 == 0 && !defined(VARIANT_HOVERBOARD))
+-        timeoutFlgSerial = timeoutFlgSerial_L;          // Report Timeout only on the Primary Input
+-      #endif
++      timeoutFlgSerial = !am_fresh;
+     #endif
+ 
+@@ -1086,18 +1078,8 @@ void usart2_rx_check(void)
+ 
+   #ifdef CONTROL_SERIAL_USART2
+-  uint8_t *ptr;	
+-  if (pos != old_pos) {                                                 // Check change in received data
+-    ptr = (uint8_t *)&commandL_raw;                                     // Initialize the pointer with command_raw address
+-    if (pos > old_pos && (pos - old_pos) == commandL_len) {             // "Linear" buffer mode: check if current position is over previous one AND data length equals expected length
+-      memcpy(ptr, &rx_buffer_L[old_pos], commandL_len);                 // Copy data. This is possible only if command_raw is contiguous! (meaning all the structure members have the same size)
+-      usart_process_command(&commandL_raw, &commandL, 2);               // Process data
+-    } else if ((rx_buffer_L_len - old_pos + pos) == commandL_len) {     // "Overflow" buffer mode: check if data length equals expected length
+-      memcpy(ptr, &rx_buffer_L[old_pos], rx_buffer_L_len - old_pos);    // First copy data from the end of buffer
+-      if (pos > 0) {                                                    // Check and continue with beginning of buffer
+-        ptr += rx_buffer_L_len - old_pos;                               // Move to correct position in command_raw
+-        memcpy(ptr, &rx_buffer_L[0], pos);                              // Copy remaining data
+-      }
+-      usart_process_command(&commandL_raw, &commandL, 2);               // Process data
+-    }
++  const uint32_t now = HAL_GetTick();
++  const uint32_t end = pos % rx_buffer_L_len;
++  for (uint32_t i = old_pos; i != end; i = (i + 1) % rx_buffer_L_len) {
++      am_rx(&am_stream, &am_input, rx_buffer_L[i], now);
+   }
+   #endif // CONTROL_SERIAL_USART2
+diff --git a/platformio.ini b/platformio.ini
+index 00fbe47..43d11f3 100644
+--- a/platformio.ini
++++ b/platformio.ini
+@@ -47,5 +47,5 @@ build_flags =
+ 
+ [env:VARIANT_USART]
+-platform        = ststm32
++platform        = ststm32@19.7.1
+ framework       = stm32cube
+ board           = genericSTM32F103RC

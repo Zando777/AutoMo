@@ -1,3 +1,5 @@
+> **Legacy firmware.** This sketch expects 18-byte feedback and can operate the ESC. For the current rover use [the wired bridge](../ESP32_ROS_Bridge/) and [commissioning guide](../docs/commissioning.md).
+
 # ESP32 Hoverboard Controller
 
 This project implements an ESP32-based controller for a hoverboard motor system, enabling remote control via WiFi.

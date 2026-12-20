@@ -1,0 +1,2 @@
+# Unified diff context must preserve whitespace in the pinned upstream files.
+foc/usart.patch whitespace=-blank-at-eol
